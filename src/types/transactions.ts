@@ -1,3 +1,5 @@
+import {PreciseInteger} from "./preciseInteger";
+
 /**
  * Transaction datetime input. Prefer a `Date` object so the SDK serializes it.
  *
@@ -25,14 +27,22 @@ export type DryRun<T> = Omit<T, `dry_run`> & {dry_run: true};
 export type MaybeDryRun<T> = Omit<T, `dry_run`> & {dry_run?: boolean};
 
 export interface CreateTransactions<T extends Record<string, unknown>> {
-  /** Human-readable amount. Provide `amount` or `precise_amount` (at least one). */
+  /**
+   * Human-readable amount. Provide `amount` or `precise_amount`, not both.
+   * Omit this field when sending `precise_amount`.
+   */
   amount?: number;
   /**
    * Amount in minor units after `precision` is applied. Provide `amount` or
-   * `precise_amount` (at least one). Prefer strings for values larger than
-   * `Number.MAX_SAFE_INTEGER`.
+   * `precise_amount`, not both. Core returns `400 TXN_VALIDATION_ERROR`
+   * (`either amount or precise_amount should be provided, not both`) when a
+   * create request sends both, and the SDK rejects that pair before the
+   * request is sent. Pass a numeric string for values outside
+   * `Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER`. The SDK sends that
+   * string as a bare JSON number. A JS `number` outside the safe range is
+   * rejected because it has already lost digits.
    */
-  precise_amount?: number | string;
+  precise_amount?: PreciseInteger;
   precision: number;
   reference: string;
   description: string;
@@ -99,7 +109,8 @@ export type CreateTransactionResponse<T extends Record<string, unknown>> = {
   transaction_id: string;
   amount: number;
   precision: number;
-  precise_amount: number | string;
+  /** Minor units. See {@link PreciseInteger}. */
+  precise_amount: PreciseInteger;
   reference: string;
   description: string;
   /** Removed from Core 0.15.0 responses; optional for request bodies and legacy payloads. */
@@ -174,14 +185,18 @@ export type Distribution =
 //so transaction.commit(id), transaction.commitPartial(id,amount)
 export type UpdateTransactionStatus<T extends Record<string, unknown>> = {
   status: InflightStatus;
-  /** Human-readable partial commit amount. Omit for full commit. */
+  /**
+   * Human-readable partial commit amount. Omit both amount fields for a full
+   * commit. Do not send this with `precise_amount`.
+   */
   amount?: number;
   /**
-   * Partial commit amount in minor units. Omit for full commit. Prefer strings
-   * for values larger than `Number.MAX_SAFE_INTEGER`. When both `amount` and
-   * `precise_amount` are set, Core uses `precise_amount`.
+   * Partial commit amount in minor units. Omit both amount fields for a full
+   * commit. Do not send this with `amount`; the SDK rejects that pair before
+   * the request is sent. Pass a numeric string for values outside the safe
+   * integer range; the SDK sends it as a bare JSON number.
    */
-  precise_amount?: number | string;
+  precise_amount?: PreciseInteger;
   meta_data?: T;
   /** Process synchronously without queuing. Default: `false` (Core 0.15.0 queues commit/void). */
   skip_queue?: boolean;
@@ -262,15 +277,17 @@ export const MAX_BULK_CREATE_ITEMS = 10000;
 export interface BulkCommitInflightItem {
   transaction_id: string;
   /**
-   * Optional partial commit amount. When omitted or zero, Core commits the
-   * full remaining inflight amount.
+   * Optional partial commit amount. When omitted, Core commits the full
+   * remaining inflight amount. Do not send this with `precise_amount`.
    */
   amount?: number;
   /**
-   * Optional partial commit amount in minor units. When set, takes precedence
-   * over `amount`. Prefer strings for values larger than `Number.MAX_SAFE_INTEGER`.
+   * Optional partial commit amount in minor units. Do not send this with
+   * `amount`; the SDK rejects that pair before the request is sent. Pass a
+   * numeric string outside the safe integer range; the SDK sends it as a
+   * bare JSON number.
    */
-  precise_amount?: number | string;
+  precise_amount?: PreciseInteger;
 }
 
 /** Request body for `POST /transactions/inflight/bulk/commit`. */
@@ -354,7 +371,8 @@ export type TransactionLineageShadowTransaction<
 > = {
   transaction_id: string;
   reference?: string;
-  precise_amount?: number | string;
+  /** Minor units. See {@link PreciseInteger}. */
+  precise_amount?: PreciseInteger;
   amount?: number;
   precision?: number;
   currency?: string;

@@ -315,6 +315,41 @@ tap.test(`Issue #42 — split-transaction validator`, t => {
     tt.end();
   });
 
+  t.test(`rejects a number precise_amount above MAX_SAFE_INTEGER`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      precise_amount: Number(`1000000000000000001`),
+      source: `bln_a`,
+      destination: `bln_b`,
+    };
+
+    tt.equal(
+      ValidateCreateTransactions(data),
+      `precise_amount is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER and has already lost precision. Pass it as a numeric string.`,
+    );
+    tt.end();
+  });
+
+  t.test(`rejects an unsafe precise_distribution number`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 10,
+      source: `bln_a`,
+      destinations: [
+        {
+          identifier: `bln_b`,
+          precise_distribution: Number(`1000000000000000001`),
+        },
+      ],
+    };
+
+    tt.equal(
+      ValidateCreateTransactions(data),
+      `precise_distribution for leg: bln_b is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER and has already lost precision. Pass it as a numeric string.`,
+    );
+    tt.end();
+  });
+
   t.test(`rejects invalid precise_amount string values`, tt => {
     const data: CreateTransactions<Record<string, never>> = {
       ...baseFields,
@@ -365,41 +400,59 @@ tap.test(`Issue #42 — split-transaction validator`, t => {
     tt.end();
   });
 
-  t.test(
-    `uses amount for distribution math when both amount and precise_amount are provided`,
-    tt => {
-      const validWithAmount: CreateTransactions<Record<string, never>> = {
-        ...baseFields,
-        amount: 10000,
-        precise_amount: 999999,
-        source: `bln_sarah`,
-        destinations: [
-          {identifier: `bln_merchant`, precise_distribution: `9733`},
-          {identifier: `bln_fee`, precise_distribution: `267`},
-        ],
-      };
+  t.test(`rejects amount and precise_amount together`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 100,
+      precise_amount: 10000,
+      source: `bln_sarah`,
+      destination: `bln_alice`,
+    };
 
-      const invalidIfPreciseAmountUsed: CreateTransactions<
-        Record<string, never>
-      > = {
-        ...baseFields,
-        amount: 10000,
-        precise_amount: 999999,
-        source: `bln_sarah`,
-        destinations: [
-          {identifier: `bln_merchant`, precise_distribution: `999998`},
-          {identifier: `bln_fee`, precise_distribution: `1`},
-        ],
-      };
+    tt.equal(
+      ValidateCreateTransactions(data),
+      `Either 'amount' or 'precise_amount' should be provided, not both.`,
+    );
+    tt.end();
+  });
 
-      tt.equal(ValidateCreateTransactions(validWithAmount), null);
-      tt.ok(
-        ValidateCreateTransactions(invalidIfPreciseAmountUsed) !== null,
-        `amount (10000) should take precedence over precise_amount (999999)`,
-      );
-      tt.end();
-    },
-  );
+  t.test(`rejects both amount fields on a destination split`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 100,
+      precise_amount: `9007199254740993`,
+      source: `bln_sarah`,
+      destinations: [
+        {identifier: `bln_alice`, precise_distribution: `9007199254740992`},
+        {identifier: `bln_bob`, precise_distribution: `1`},
+      ],
+    };
+
+    tt.equal(
+      ValidateCreateTransactions(data),
+      `Either 'amount' or 'precise_amount' should be provided, not both.`,
+    );
+    tt.end();
+  });
+
+  t.test(`rejects both amount fields on a source split`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 10000,
+      precise_amount: 999999,
+      sources: [
+        {identifier: `bln_alice`, precise_distribution: `999998`},
+        {identifier: `bln_bob`, precise_distribution: `1`},
+      ],
+      destination: `bln_sarah`,
+    };
+
+    tt.equal(
+      ValidateCreateTransactions(data),
+      `Either 'amount' or 'precise_amount' should be provided, not both.`,
+    );
+    tt.end();
+  });
 
   t.end();
 });
@@ -900,6 +953,19 @@ tap.test(`Issue #45 — updateStatus precise_amount on partial commit`, t => {
     tt.end();
   });
 
+  t.test(`rejects a number precise_amount above MAX_SAFE_INTEGER`, tt => {
+    const data: UpdateTransactionStatus<Record<string, never>> = {
+      status: `commit`,
+      precise_amount: Number(`1000000000000000001`),
+    };
+
+    tt.equal(
+      ValidateUpdateTransactions(data),
+      `precise_amount is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER and has already lost precision. Pass it as a numeric string.`,
+    );
+    tt.end();
+  });
+
   t.test(`allows full commit without amount or precise_amount`, tt => {
     const data: UpdateTransactionStatus<Record<string, never>> = {
       status: `commit`,
@@ -909,14 +975,17 @@ tap.test(`Issue #45 — updateStatus precise_amount on partial commit`, t => {
     tt.end();
   });
 
-  t.test(`allows amount and precise_amount together`, tt => {
+  t.test(`rejects amount and precise_amount together`, tt => {
     const data: UpdateTransactionStatus<Record<string, never>> = {
       status: `commit`,
       amount: 500,
       precise_amount: 50000,
     };
 
-    tt.equal(ValidateUpdateTransactions(data), null);
+    tt.equal(
+      ValidateUpdateTransactions(data),
+      `Either 'amount' or 'precise_amount' should be provided, not both.`,
+    );
     tt.end();
   });
 
@@ -1045,13 +1114,28 @@ tap.test(`Issue #15 — bulkCommitInflight validation`, t => {
         {transaction_id: `txn_11111111-1111-4111-8111-111111111111`},
         {
           transaction_id: `txn_22222222-2222-4222-8222-222222222222`,
-          amount: 40,
           precise_amount: `125034`,
         },
       ],
     };
 
     tt.equal(ValidateBulkCommitInflight(data), null);
+    tt.end();
+  });
+
+  t.test(`rejects amount and precise_amount on the same item`, tt => {
+    tt.equal(
+      ValidateBulkCommitInflight({
+        transactions: [
+          {
+            transaction_id: `txn_11111111-1111-4111-8111-111111111111`,
+            amount: 40,
+            precise_amount: `125034`,
+          },
+        ],
+      }),
+      `Either 'amount' or 'precise_amount' should be provided, not both, at index 0.`,
+    );
     tt.end();
   });
 
@@ -1089,6 +1173,23 @@ tap.test(`Issue #15 — bulkCommitInflight validation`, t => {
     tt.equal(
       ValidateBulkCommitInflight(data),
       `precise_amount must be a non-negative integer string or number at index 0.`,
+    );
+    tt.end();
+  });
+
+  t.test(`rejects a number precise_amount above MAX_SAFE_INTEGER`, tt => {
+    const data: BulkCommitInflightRequest = {
+      transactions: [
+        {
+          transaction_id: `txn_11111111-1111-4111-8111-111111111111`,
+          precise_amount: Number(`1000000000000000001`),
+        },
+      ],
+    };
+
+    tt.equal(
+      ValidateBulkCommitInflight(data),
+      `precise_amount at index 0 is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER and has already lost precision. Pass it as a numeric string.`,
     );
     tt.end();
   });

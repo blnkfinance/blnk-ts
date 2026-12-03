@@ -1,5 +1,6 @@
 import {ApiResponse} from "../../types/general";
 import {BlnkApiErrorDetail} from "../../types/errors";
+import {parseJsonPreservingPreciseIntegers} from "./preciseIntegers";
 import {ToCamelCase} from "./stringUtils";
 
 /**
@@ -48,7 +49,7 @@ export async function readResponseJsonBody(
       return null;
     }
 
-    return JSON.parse(text);
+    return parseJsonPreservingPreciseIntegers(text);
   }
 
   if (typeof response.json === `function`) {

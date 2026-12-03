@@ -329,7 +329,7 @@ const response = await LedgerBalances.get(
 );
 
 // response.data.balance_id
-// response.data.balance
+// response.data.balance — number, or a decimal string above Number.MAX_SAFE_INTEGER
 ```
 
 Pass `include` to embed the balance's identity and ledger in the response (`?include=identity&include=ledger`):
@@ -736,6 +736,41 @@ await Transactions.refund(transactionId, {
 // Preview without writing
 await Transactions.refund(transactionId, { dry_run: true });
 ```
+
+### Large integers
+
+Blnk Core stores `precise_amount`, balance fields, and other ledger integers as Go `*big.Int`. It accepts and returns those values as **bare JSON numbers**. A quoted string is rejected with `400 GEN_MALFORMED_REQUEST`.
+
+JavaScript cannot represent every integer above `Number.MAX_SAFE_INTEGER` (`9007199254740991`) exactly. For those amounts:
+
+- **Send a numeric string**, such as `precise_amount: "1000000000000000001"`. The SDK writes it on the wire as a bare JSON number, so Core keeps every digit. The same applies to `precise_amount` on inflight commit and bulk commit. Send `amount` or `precise_amount`, not both. Core returns `400 TXN_VALIDATION_ERROR` when a create request includes both, and the SDK rejects that pair on create, inflight commit, and bulk inflight commit before the request is sent. `precise_distribution` stays a string, because Core stores that field as a string.
+- **Do not send a JavaScript `number` outside `Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER`.** The digits are already gone before the SDK sees them. `Transactions.create`, `updateStatus`, and `bulkCommitInflight` reject that input and ask you to pass a numeric string instead.
+- **Reads** keep safe integers as `number`. Integers outside the safe range on ledger fields (`precise_amount`, `balance`, `inflight_balance`, `credit_balance`, `inflight_credit_balance`, `debit_balance`, `inflight_debit_balance`, `queued_debit_balance`, `queued_credit_balance`, `precise_value`, `total_with_lineage`, and the same fields on search and monitor responses) come back as exact decimal strings. On a lineage `providers` entry, `amount`, `available`, and `spent` do too. The same names anywhere else stay as Core sent them. The type is `PreciseInteger` (`number | string`).
+- **Responses stay JSON-serializable.** `JSON.stringify` on an SDK response does not throw. For exact arithmetic, use `BigInt(value)` whether the value is a `number` or a `string`.
+- **`meta_data` is left alone**, including a nested key named `precise_amount` or a large integer stored there by your application.
+
+```typescript
+const created = await Transactions.create({
+  precise_amount: '1000000000000000001', // 1 ETH + 1 wei at precision 1e18
+  precision: 1,
+  reference: 'ref_wei',
+  currency: 'ETH',
+  description: 'Exact minor units',
+  source: 'bln_source',
+  destination: 'bln_destination',
+});
+
+const minorUnits = created.data?.precise_amount;
+const exact = BigInt(minorUnits ?? 0); // works for number and string
+
+const balance = await LedgerBalances.get(created.data?.destination ?? '');
+const posted = balance.data?.balance;
+if (typeof posted === 'string') {
+  console.log(BigInt(posted)); // above Number.MAX_SAFE_INTEGER
+}
+```
+
+Dry-run balance projections are already decimal strings from Core (`current_balance`, `resulting_balance`, and the other projection fields).
 
 ### Create transaction response
 

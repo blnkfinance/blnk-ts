@@ -1,6 +1,7 @@
 import {IdentityDataResponse} from "./identity";
 import {CreateLedgerResp} from "./ledger";
 import {CreateLedgerBalanceResp} from "./ledgerBalances";
+import {PreciseInteger} from "./preciseInteger";
 import {CreateTransactionResponse} from "./transactions";
 
 export interface SearchParams {
@@ -83,12 +84,18 @@ export interface SearchLedgerDocument {
 export interface SearchBalanceDocument {
   id: string;
   balance_id: string;
-  balance: string;
-  credit_balance?: string;
-  debit_balance?: string;
-  inflight_balance?: string;
-  inflight_credit_balance?: string;
-  inflight_debit_balance?: string;
+  /** Minor units. Typesense stores this as a string. See {@link PreciseInteger}. */
+  balance: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  credit_balance?: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  debit_balance?: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  inflight_balance?: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  inflight_credit_balance?: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  inflight_debit_balance?: PreciseInteger;
   currency?: string;
   precision?: number;
   ledger_id?: string;
@@ -109,7 +116,8 @@ export interface SearchTransactionDocument {
   transaction_id: string;
   amount?: number;
   amount_string?: string;
-  precise_amount?: string;
+  /** Minor units. Typesense stores this as a string. See {@link PreciseInteger}. */
+  precise_amount?: PreciseInteger;
   precision?: number;
   source?: string;
   destination?: string;

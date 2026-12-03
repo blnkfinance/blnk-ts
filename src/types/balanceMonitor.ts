@@ -1,3 +1,5 @@
+import {PreciseInteger} from "./preciseInteger";
+
 export interface MonitorCondition {
   field: string;
   operator: MonitorConditionOperators;
@@ -32,10 +34,10 @@ export interface MonitorData {
 /** A monitor condition as Core returns it. */
 export interface MonitorConditionResp extends MonitorCondition {
   /**
-   * `value × precision` in minor units, computed by Core. Can exceed
-   * `Number.MAX_SAFE_INTEGER` for large thresholds.
+   * `value × precision` in minor units, computed by Core. See
+   * {@link PreciseInteger}.
    */
-  precise_value?: number | string;
+  precise_value?: PreciseInteger;
 }
 
 export interface MonitorDataResp extends MonitorData {

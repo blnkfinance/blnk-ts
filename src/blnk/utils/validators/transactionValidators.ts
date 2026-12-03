@@ -13,6 +13,10 @@ import {
   TransactionDateInput,
   UpdateTransactionStatus,
 } from "../../../types/transactions";
+import {
+  isUnsafeIntegerNumber,
+  unsafePreciseIntegerMessage,
+} from "../preciseIntegers";
 import {IsValidString} from "../stringUtils";
 import {isValidTransactionDateInput} from "../transactionSerialization";
 import {isValidMetaData} from "./ledgerBalance";
@@ -47,10 +51,11 @@ type TransactionTotal =
 /**
  * Parses a non-negative integer for precise amount/distribution fields.
  * Uses BigInt so string values larger than Number.MAX_SAFE_INTEGER stay exact.
+ * A number past that limit has already lost digits, so it is rejected.
  */
 function parsePreciseInteger(value: string | number): bigint | null {
   if (typeof value === `number`) {
-    if (!Number.isFinite(value) || value < 0 || !Number.isInteger(value)) {
+    if (!Number.isSafeInteger(value) || value < 0) {
       return null;
     }
     return BigInt(value);
@@ -66,6 +71,24 @@ function parsePreciseInteger(value: string | number): bigint | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Rejects a precise integer, with a message that tells callers to pass a
+ * numeric string when a JS number has already been rounded.
+ */
+function preciseIntegerError(
+  value: string | number,
+  field: string,
+  invalidMessage: string,
+): string | null {
+  if (isUnsafeIntegerNumber(value)) {
+    return unsafePreciseIntegerMessage(field);
+  }
+  if (parsePreciseInteger(value) === null) {
+    return invalidMessage;
+  }
+  return null;
 }
 
 function hasPreciseDistribution(leg: MultipleSourcesT): boolean {
@@ -96,9 +119,32 @@ function usesPreciseIntegerArithmetic(
   return false;
 }
 
+const EXCLUSIVE_AMOUNT_FIELDS = `Either 'amount' or 'precise_amount' should be provided, not both.`;
+
+/**
+ * Core rejects a recorded transaction that sends both amount fields
+ * (`400 TXN_VALIDATION_ERROR`). Zero is Core's empty `amount`, so a numeric
+ * `amount` of any value counts as supplied.
+ */
+function exclusiveAmountFieldsError(
+  amount: unknown,
+  preciseAmount: unknown,
+  message = EXCLUSIVE_AMOUNT_FIELDS,
+): string | null {
+  if (
+    typeof amount === `number` &&
+    preciseAmount !== undefined &&
+    preciseAmount !== null
+  ) {
+    return message;
+  }
+  return null;
+}
+
 /**
  * Resolves the transaction total for split-leg distribution checks.
- * When both `amount` and `precise_amount` are provided, `amount` takes precedence.
+ * `ValidateCreateTransactions` rejects a payload that sets both `amount`
+ * and `precise_amount` before this runs.
  */
 function resolveTransactionTotal(
   data: CreateTransactionsInput<Record<string, unknown>>,
@@ -111,35 +157,35 @@ function resolveTransactionTotal(
     return null;
   }
 
-  if (usesPreciseIntegerArithmetic(data)) {
-    if (hasAmount) {
-      return {
-        arithmetic: `bigint`,
-        value: BigInt(Math.trunc(data.amount as number)),
-      };
+  if (
+    hasPreciseAmount &&
+    (typeof data.precise_amount === `number` ||
+      typeof data.precise_amount === `string`)
+  ) {
+    const parsed = parsePreciseInteger(data.precise_amount);
+    if (parsed !== null) {
+      if (
+        usesPreciseIntegerArithmetic(data) ||
+        parsed > BigInt(Number.MAX_SAFE_INTEGER)
+      ) {
+        return {arithmetic: `bigint`, value: parsed};
+      }
+      return {arithmetic: `number`, value: Number(parsed)};
     }
-
-    const parsed = parsePreciseInteger(data.precise_amount as string | number);
-    if (parsed === null) {
-      return null;
-    }
-    return {arithmetic: `bigint`, value: parsed};
   }
 
-  if (hasAmount) {
-    return {arithmetic: `number`, value: data.amount as number};
-  }
-
-  const parsed = parsePreciseInteger(data.precise_amount as string | number);
-  if (parsed === null) {
+  if (!hasAmount) {
     return null;
   }
 
-  if (parsed <= BigInt(Number.MAX_SAFE_INTEGER)) {
-    return {arithmetic: `number`, value: Number(parsed)};
+  if (usesPreciseIntegerArithmetic(data)) {
+    return {
+      arithmetic: `bigint`,
+      value: BigInt(Math.trunc(data.amount as number)),
+    };
   }
 
-  return {arithmetic: `bigint`, value: parsed};
+  return {arithmetic: `number`, value: data.amount as number};
 }
 
 function validateSplitLegRouting(
@@ -184,6 +230,14 @@ function validateSplitLegRouting(
 export function ValidateCreateTransactions<T extends Record<string, unknown>>(
   data: CreateTransactionsInput<T>,
 ): string | null {
+  const bothAmountFields = exclusiveAmountFieldsError(
+    data.amount,
+    data.precise_amount,
+  );
+  if (bothAmountFields) {
+    return bothAmountFields;
+  }
+
   const transactionTotal = resolveTransactionTotal(data);
   if (transactionTotal === null) {
     if (
@@ -191,6 +245,18 @@ export function ValidateCreateTransactions<T extends Record<string, unknown>>(
       data.precise_amount !== null &&
       typeof data.amount !== `number`
     ) {
+      if (
+        typeof data.precise_amount === `number` ||
+        typeof data.precise_amount === `string`
+      ) {
+        return (
+          preciseIntegerError(
+            data.precise_amount,
+            `precise_amount`,
+            `precise_amount must be a non-negative integer string or number.`,
+          ) ?? `precise_amount must be a non-negative integer string or number.`
+        );
+      }
       return `precise_amount must be a non-negative integer string or number.`;
     }
     return `Either 'amount' or 'precise_amount' must be provided.`;
@@ -207,8 +273,13 @@ export function ValidateCreateTransactions<T extends Record<string, unknown>>(
     if (!isValidPreciseAmount) {
       return `precise_amount must be a string or number.`;
     }
-    if (parsePreciseInteger(data.precise_amount) === null) {
-      return `precise_amount must be a non-negative integer string or number.`;
+    const preciseAmountError = preciseIntegerError(
+      data.precise_amount,
+      `precise_amount`,
+      `precise_amount must be a non-negative integer string or number.`,
+    );
+    if (preciseAmountError) {
+      return preciseAmountError;
     }
   }
 
@@ -456,11 +527,15 @@ function validateDistributionLegsBigInt(
 
   for (const leg of legs) {
     if (hasPreciseDistribution(leg)) {
-      const preciseValue = parsePreciseInteger(leg.precise_distribution!);
-      if (preciseValue === null) {
-        return `Invalid precise_distribution for leg: ${leg.identifier}.`;
+      const preciseDistributionError = preciseIntegerError(
+        leg.precise_distribution as string | number,
+        `precise_distribution for leg: ${leg.identifier}`,
+        `Invalid precise_distribution for leg: ${leg.identifier}.`,
+      );
+      if (preciseDistributionError) {
+        return preciseDistributionError;
       }
-      sum += preciseValue;
+      sum += parsePreciseInteger(leg.precise_distribution!) as bigint;
       continue;
     }
 
@@ -517,10 +592,15 @@ function validateDistributionLegsWithDecimals(
 
   for (const leg of legs) {
     if (hasPreciseDistribution(leg)) {
-      const preciseValue = parsePreciseInteger(leg.precise_distribution!);
-      if (preciseValue === null) {
-        return `Invalid precise_distribution for leg: ${leg.identifier}.`;
+      const preciseDistributionError = preciseIntegerError(
+        leg.precise_distribution as string | number,
+        `precise_distribution for leg: ${leg.identifier}`,
+        `Invalid precise_distribution for leg: ${leg.identifier}.`,
+      );
+      if (preciseDistributionError) {
+        return preciseDistributionError;
       }
+      const preciseValue = parsePreciseInteger(leg.precise_distribution!)!;
       if (preciseValue > BigInt(Number.MAX_SAFE_INTEGER)) {
         return `Invalid precise_distribution for leg: ${leg.identifier}.`;
       }
@@ -572,6 +652,14 @@ export function ValidateUpdateTransactions<T extends Record<string, unknown>>(
     return `Status must be a string.`;
   }
 
+  const bothAmountFields = exclusiveAmountFieldsError(
+    data.amount,
+    data.precise_amount,
+  );
+  if (bothAmountFields) {
+    return bothAmountFields;
+  }
+
   if (data.amount !== undefined && typeof data.amount !== `number`) {
     return `Amount must be a number.`;
   }
@@ -583,8 +671,13 @@ export function ValidateUpdateTransactions<T extends Record<string, unknown>>(
     if (!isValidPreciseAmount) {
       return `precise_amount must be a string or number.`;
     }
-    if (parsePreciseInteger(data.precise_amount) === null) {
-      return `precise_amount must be a non-negative integer string or number.`;
+    const preciseAmountError = preciseIntegerError(
+      data.precise_amount,
+      `precise_amount`,
+      `precise_amount must be a non-negative integer string or number.`,
+    );
+    if (preciseAmountError) {
+      return preciseAmountError;
     }
   }
 
@@ -736,6 +829,15 @@ export function ValidateBulkCommitInflight(
       return `transaction_id is required at index ${i}.`;
     }
 
+    const bothAmountFields = exclusiveAmountFieldsError(
+      item.amount,
+      item.precise_amount,
+      `Either 'amount' or 'precise_amount' should be provided, not both, at index ${i}.`,
+    );
+    if (bothAmountFields) {
+      return bothAmountFields;
+    }
+
     if (item.amount !== undefined && typeof item.amount !== `number`) {
       return `amount must be a number at index ${i}.`;
     }
@@ -747,8 +849,13 @@ export function ValidateBulkCommitInflight(
       if (!isValidPreciseAmount) {
         return `precise_amount must be a string or number at index ${i}.`;
       }
-      if (parsePreciseInteger(item.precise_amount) === null) {
-        return `precise_amount must be a non-negative integer string or number at index ${i}.`;
+      const preciseAmountError = preciseIntegerError(
+        item.precise_amount,
+        `precise_amount at index ${i}`,
+        `precise_amount must be a non-negative integer string or number at index ${i}.`,
+      );
+      if (preciseAmountError) {
+        return preciseAmountError;
       }
     }
   }
