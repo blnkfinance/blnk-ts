@@ -10,18 +10,18 @@
  * contract: it breaks `JSON.stringify` and mixed arithmetic.
  *
  * Only the fields below are rewritten, and never inside `meta_data`.
+ * `amount`, `available`, and `spent` are rewritten only on objects inside a
+ * lineage `providers` array. Transaction `amount` is a float.
  * `precise_distribution` is a Go string and stays quoted.
  */
 
 const META_DATA_KEY = `meta_data`;
 const PRECISE_AMOUNT_KEY = `precise_amount`;
 const PROVIDERS_KEY = `providers`;
-const LINEAGE_PROVIDER_AMOUNT_KEY = `amount`;
 
 /**
- * Request and response fields whose JSON value is a Go `*big.Int`.
- * `amount` is included only for lineage provider objects: transaction
- * `amount` is a float and must be left alone.
+ * Response fields whose JSON value is a Go `*big.Int` wherever they appear
+ * outside `meta_data`.
  */
 const PRECISE_INTEGER_FIELDS = new Set<string>([
   `precise_amount`,
@@ -35,6 +35,14 @@ const PRECISE_INTEGER_FIELDS = new Set<string>([
   `queued_credit_balance`,
   `precise_value`,
   `total_with_lineage`,
+]);
+
+/**
+ * `*big.Int` fields on a lineage provider object. The same names elsewhere
+ * (`amount` on a transaction, `available` on another endpoint) stay untouched.
+ */
+const LINEAGE_PROVIDER_INTEGER_FIELDS = new Set<string>([
+  `amount`,
   `available`,
   `spent`,
 ]);
@@ -59,21 +67,29 @@ export function isUnsafeIntegerNumber(value: unknown): boolean {
 }
 
 /**
+ * Marker for one transformed `precise_amount`. `JSON.stringify` calls
+ * `toJSON` and quotes the token; nothing else is rewritten. A `bigint` still
+ * throws, and objects with their own `toJSON` are left in place.
+ */
+class BareJsonNumber {
+  constructor(private readonly token: string) {}
+
+  toJSON(): string {
+    return this.token;
+  }
+}
+
+/**
  * Serializes a JSON request body. Integer-string `precise_amount` values
- * outside `meta_data` are written as bare JSON numbers.
+ * outside `meta_data` are written as bare JSON numbers. `meta_data` and any
+ * object that does not need that rewrite are passed to `JSON.stringify`
+ * unchanged.
  */
 export function serializeRequestBody(data: unknown): string {
-  const normalized = normalizePreciseRequestFields(data, false);
   const placeholders: string[] = [];
   const nonce = newPlaceholderNonce();
-  const json = JSON.stringify(normalized, (_key, value) => {
-    if (typeof value !== `bigint`) {
-      return value;
-    }
-    const token = `\u0000${nonce}:${placeholders.length}`;
-    placeholders.push(value.toString());
-    return token;
-  });
+  const normalized = normalizePreciseRequestFields(data, placeholders, nonce);
+  const json = JSON.stringify(normalized);
 
   let result = json;
   for (let index = 0; index < placeholders.length; index++) {
@@ -105,40 +121,68 @@ function newPlaceholderNonce(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
+function hasToJSON(value: object): boolean {
+  return typeof (value as {toJSON?: unknown}).toJSON === `function`;
+}
+
+/**
+ * Returns the original value when nothing has to change, so `JSON.stringify`
+ * still sees custom `toJSON` methods. `meta_data` is never walked.
+ */
 function normalizePreciseRequestFields(
   value: unknown,
-  insideMetaData: boolean,
+  placeholders: string[],
+  nonce: string,
 ): unknown {
-  if (Array.isArray(value)) {
-    return value.map(item =>
-      normalizePreciseRequestFields(item, insideMetaData),
-    );
-  }
-
-  if (value instanceof Date || value === null || typeof value !== `object`) {
+  if (value === null || typeof value !== `object`) {
     return value;
   }
 
+  if (hasToJSON(value)) {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    let changed = false;
+    const copy = value.map(item => {
+      const next = normalizePreciseRequestFields(item, placeholders, nonce);
+      if (next !== item) {
+        changed = true;
+      }
+      return next;
+    });
+    return changed ? copy : value;
+  }
+
   const record = value as Record<string, unknown>;
+  let changed = false;
   const output: Record<string, unknown> = {};
   for (const key of Object.keys(record)) {
     const child = record[key];
+    if (key === META_DATA_KEY) {
+      output[key] = child;
+      continue;
+    }
     if (
-      !insideMetaData &&
       key === PRECISE_AMOUNT_KEY &&
       typeof child === `string` &&
       INTEGER_STRING.test(child)
     ) {
-      output[key] = BigInt(child.trim());
+      const digits = BigInt(child.trim()).toString();
+      const token = `\u0000${nonce}:${placeholders.length}`;
+      placeholders.push(digits);
+      output[key] = new BareJsonNumber(token);
+      changed = true;
       continue;
     }
 
-    output[key] = normalizePreciseRequestFields(
-      child,
-      insideMetaData || key === META_DATA_KEY,
-    );
+    const next = normalizePreciseRequestFields(child, placeholders, nonce);
+    if (next !== child) {
+      changed = true;
+    }
+    output[key] = next;
   }
-  return output;
+  return changed ? output : value;
 }
 
 interface JsonFrame {
@@ -257,7 +301,7 @@ function shouldPreserveInteger(key: string, frames: JsonFrame[]): boolean {
   if (PRECISE_INTEGER_FIELDS.has(key)) {
     return true;
   }
-  if (key !== LINEAGE_PROVIDER_AMOUNT_KEY) {
+  if (!LINEAGE_PROVIDER_INTEGER_FIELDS.has(key)) {
     return false;
   }
   const objectFrame = frames[frames.length - 1];

@@ -70,6 +70,63 @@ tap.test(`serializeRequestBody`, t => {
     tt.end();
   });
 
+  t.test(`preserves toJSON output inside meta_data`, tt => {
+    class Widget {
+      constructor(readonly secret: string) {}
+
+      toJSON(): {public: string} {
+        return {public: `safe`};
+      }
+    }
+
+    tt.equal(
+      serializeRequestBody({
+        precise_amount: `1000000000000000001`,
+        note: new Widget(`do-not-leak`),
+        meta_data: {
+          precise_amount: `1000000000000000001`,
+          widget: new Widget(`do-not-leak`),
+        },
+      }),
+      `{"precise_amount":1000000000000000001,"note":{"public":"safe"},"meta_data":{"precise_amount":"1000000000000000001","widget":{"public":"safe"}}}`,
+    );
+    tt.end();
+  });
+
+  t.test(`rejects a bigint in meta_data the way JSON.stringify does`, tt => {
+    const data = {
+      meta_data: {raw: BigInt(`1000000000000000001`)},
+    };
+    const withAmount = {
+      precise_amount: `1000000000000000001`,
+      meta_data: {raw: BigInt(`1000000000000000001`)},
+    };
+
+    for (const body of [data, withAmount]) {
+      let native: unknown;
+      try {
+        JSON.stringify(body);
+      } catch (error) {
+        native = error;
+      }
+      let thrown: unknown;
+      try {
+        serializeRequestBody(body);
+      } catch (error) {
+        thrown = error;
+      }
+
+      tt.type(native, TypeError);
+      tt.type(thrown, TypeError);
+      tt.equal((thrown as Error).message, (native as Error).message);
+      tt.equal(
+        (thrown as Error).message,
+        `Do not know how to serialize a BigInt`,
+      );
+    }
+    tt.end();
+  });
+
   t.end();
 });
 
@@ -166,6 +223,72 @@ tap.test(`parseJsonPreservingPreciseIntegers`, t => {
       ),
       {ref: UNSAFE, note: `a " ${UNSAFE}`, balance: UNSAFE},
     );
+    tt.end();
+  });
+
+  t.test(`leaves available and spent outside lineage providers`, tt => {
+    const raw = `{
+      "available": ${UNSAFE},
+      "spent": -${PAST_MAX_SAFE},
+      "nested": {"available": ${UNSAFE}, "spent": ${PAST_MAX_SAFE}},
+      "meta_data": {
+        "available": ${UNSAFE},
+        "providers": [{"amount": ${UNSAFE}, "available": ${UNSAFE}, "spent": ${UNSAFE}}]
+      },
+      "providers": [{
+        "amount": ${UNSAFE},
+        "available": ${PAST_MAX_SAFE},
+        "spent": ${UNSAFE},
+        "detail": {"available": ${UNSAFE}, "spent": ${UNSAFE}}
+      }]
+    }`;
+    const parsed = parseJsonPreservingPreciseIntegers(raw) as {
+      available: number;
+      spent: number;
+      nested: {available: number; spent: number};
+      meta_data: {
+        available: number;
+        providers: Array<{amount: number; available: number; spent: number}>;
+      };
+      providers: Array<{
+        amount: string;
+        available: string;
+        spent: string;
+        detail: {available: number; spent: number};
+      }>;
+    };
+    const plain = JSON.parse(raw) as typeof parsed;
+
+    tt.equal(parsed.available, plain.available);
+    tt.equal(typeof parsed.available, `number`);
+    tt.not(String(parsed.available), UNSAFE);
+    tt.equal(parsed.spent, plain.spent);
+    tt.equal(typeof parsed.spent, `number`);
+    tt.equal(parsed.nested.available, plain.nested.available);
+    tt.equal(parsed.nested.spent, plain.nested.spent);
+    tt.equal(typeof parsed.nested.spent, `number`);
+    tt.equal(parsed.meta_data.available, plain.meta_data.available);
+    tt.equal(
+      parsed.meta_data.providers[0].amount,
+      plain.meta_data.providers[0].amount,
+    );
+    tt.equal(
+      parsed.meta_data.providers[0].available,
+      plain.meta_data.providers[0].available,
+    );
+    tt.equal(
+      parsed.meta_data.providers[0].spent,
+      plain.meta_data.providers[0].spent,
+    );
+    tt.equal(parsed.providers[0].amount, UNSAFE);
+    tt.equal(parsed.providers[0].available, PAST_MAX_SAFE);
+    tt.equal(parsed.providers[0].spent, UNSAFE);
+    tt.equal(
+      parsed.providers[0].detail.available,
+      plain.providers[0].detail.available,
+    );
+    tt.equal(parsed.providers[0].detail.spent, plain.providers[0].detail.spent);
+    tt.equal(typeof parsed.providers[0].detail.available, `number`);
     tt.end();
   });
 

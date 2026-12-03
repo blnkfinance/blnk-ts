@@ -12,7 +12,7 @@ A `precise_amount` string nested inside `meta_data` is not rewritten.
 
 ### Reading amounts
 
-`precise_amount`, balance fields (`balance`, `inflight_balance`, `credit_balance`, `inflight_credit_balance`, `debit_balance`, `inflight_debit_balance`, `queued_debit_balance`, `queued_credit_balance`), `precise_value`, and lineage amounts (`total_with_lineage`, provider `amount`, `available`, `spent`) are typed `PreciseInteger` (`number | string`).
+`precise_amount`, balance fields (`balance`, `inflight_balance`, `credit_balance`, `inflight_credit_balance`, `debit_balance`, `inflight_debit_balance`, `queued_debit_balance`, `queued_credit_balance`), `precise_value`, and `total_with_lineage` are typed `PreciseInteger` (`number | string`). On a lineage `providers` entry, `amount`, `available`, and `spent` use that type too. Those three names are left alone everywhere else.
 
 - Integers inside the safe range stay `number`.
 - Integers outside that range are exact decimal strings.
