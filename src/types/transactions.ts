@@ -31,10 +31,11 @@ export interface CreateTransactions<T extends Record<string, unknown>> {
   amount?: number;
   /**
    * Amount in minor units after `precision` is applied. Provide `amount` or
-   * `precise_amount` (at least one). Pass a numeric string for values outside
-   * `Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER`. The SDK sends that
-   * string as a bare JSON number. A JS `number` outside the safe range is
-   * rejected because it has already lost digits.
+   * `precise_amount` (at least one). When both are set, Core uses
+   * `precise_amount`, and split validation does too. Pass a numeric string
+   * for values outside `Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER`.
+   * The SDK sends that string as a bare JSON number. A JS `number` outside
+   * the safe range is rejected because it has already lost digits.
    */
   precise_amount?: PreciseInteger;
   precision: number;

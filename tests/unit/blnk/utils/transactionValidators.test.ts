@@ -401,9 +401,19 @@ tap.test(`Issue #42 — split-transaction validator`, t => {
   });
 
   t.test(
-    `uses amount for distribution math when both amount and precise_amount are provided`,
+    `uses precise_amount for destination splits when amount differs`,
     tt => {
-      const validWithAmount: CreateTransactions<Record<string, never>> = {
+      const valid: CreateTransactions<Record<string, never>> = {
+        ...baseFields,
+        amount: 10000,
+        precise_amount: 999999,
+        source: `bln_sarah`,
+        destinations: [
+          {identifier: `bln_merchant`, precise_distribution: `999998`},
+          {identifier: `bln_fee`, precise_distribution: `1`},
+        ],
+      };
+      const matchesAmountOnly: CreateTransactions<Record<string, never>> = {
         ...baseFields,
         amount: 10000,
         precise_amount: 999999,
@@ -414,27 +424,103 @@ tap.test(`Issue #42 — split-transaction validator`, t => {
         ],
       };
 
-      const invalidIfPreciseAmountUsed: CreateTransactions<
-        Record<string, never>
-      > = {
-        ...baseFields,
-        amount: 10000,
-        precise_amount: 999999,
-        source: `bln_sarah`,
-        destinations: [
-          {identifier: `bln_merchant`, precise_distribution: `999998`},
-          {identifier: `bln_fee`, precise_distribution: `1`},
-        ],
-      };
-
-      tt.equal(ValidateCreateTransactions(validWithAmount), null);
-      tt.ok(
-        ValidateCreateTransactions(invalidIfPreciseAmountUsed) !== null,
-        `amount (10000) should take precedence over precise_amount (999999)`,
+      tt.equal(ValidateCreateTransactions(valid), null);
+      tt.equal(
+        ValidateCreateTransactions(matchesAmountOnly),
+        `Total distribution sum (10000) does not equal the specified amount (999999).`,
       );
       tt.end();
     },
   );
+
+  t.test(`uses precise_amount for source splits when amount differs`, tt => {
+    const valid: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 10000,
+      precise_amount: 999999,
+      sources: [
+        {identifier: `bln_alice`, precise_distribution: `999998`},
+        {identifier: `bln_bob`, precise_distribution: `1`},
+      ],
+      destination: `bln_sarah`,
+    };
+    const matchesAmountOnly: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 10000,
+      precise_amount: 999999,
+      sources: [
+        {identifier: `bln_alice`, precise_distribution: `9733`},
+        {identifier: `bln_bob`, precise_distribution: `267`},
+      ],
+      destination: `bln_sarah`,
+    };
+
+    tt.equal(ValidateCreateTransactions(valid), null);
+    tt.equal(
+      ValidateCreateTransactions(matchesAmountOnly),
+      `Total distribution sum (10000) does not equal the specified amount (999999).`,
+    );
+    tt.end();
+  });
+
+  t.test(
+    `uses precise_amount above MAX_SAFE_INTEGER for destination splits`,
+    tt => {
+      const preciseAmount = `9007199254740993`;
+      const valid: CreateTransactions<Record<string, never>> = {
+        ...baseFields,
+        amount: 100,
+        precise_amount: preciseAmount,
+        source: `bln_sarah`,
+        destinations: [
+          {identifier: `bln_alice`, precise_distribution: `9007199254740992`},
+          {identifier: `bln_bob`, precise_distribution: `1`},
+        ],
+      };
+      const matchesAmountOnly: CreateTransactions<Record<string, never>> = {
+        ...valid,
+        destinations: [
+          {identifier: `bln_alice`, precise_distribution: `50`},
+          {identifier: `bln_bob`, precise_distribution: `50`},
+        ],
+      };
+
+      tt.equal(ValidateCreateTransactions(valid), null);
+      tt.equal(
+        ValidateCreateTransactions(matchesAmountOnly),
+        `Total distribution sum (100) does not equal the specified amount (${preciseAmount}).`,
+      );
+      tt.end();
+    },
+  );
+
+  t.test(`uses precise_amount above MAX_SAFE_INTEGER for source splits`, tt => {
+    const preciseAmount = `9007199254740993`;
+    const valid: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 100,
+      precise_amount: preciseAmount,
+      sources: [
+        {identifier: `bln_alice`, precise_distribution: `9007199254740992`},
+        {identifier: `bln_bob`, precise_distribution: `1`},
+      ],
+      destination: `bln_sarah`,
+    };
+    const matchesAmountOnly: CreateTransactions<Record<string, never>> = {
+      ...valid,
+      sources: [
+        {identifier: `bln_alice`, precise_distribution: `50`},
+        {identifier: `bln_bob`, precise_distribution: `50`},
+      ],
+    };
+
+    tt.equal(ValidateCreateTransactions(valid), null);
+    tt.equal(
+      ValidateCreateTransactions(matchesAmountOnly),
+      `Total distribution sum (100) does not equal the specified amount (${preciseAmount}).`,
+    );
+    tt.end();
+  });
 
   t.end();
 });

@@ -121,7 +121,8 @@ function usesPreciseIntegerArithmetic(
 
 /**
  * Resolves the transaction total for split-leg distribution checks.
- * When both `amount` and `precise_amount` are provided, `amount` takes precedence.
+ * When both `amount` and `precise_amount` are provided, `precise_amount`
+ * takes precedence, matching Core.
  */
 function resolveTransactionTotal(
   data: CreateTransactionsInput<Record<string, unknown>>,
@@ -134,35 +135,35 @@ function resolveTransactionTotal(
     return null;
   }
 
-  if (usesPreciseIntegerArithmetic(data)) {
-    if (hasAmount) {
-      return {
-        arithmetic: `bigint`,
-        value: BigInt(Math.trunc(data.amount as number)),
-      };
+  if (
+    hasPreciseAmount &&
+    (typeof data.precise_amount === `number` ||
+      typeof data.precise_amount === `string`)
+  ) {
+    const parsed = parsePreciseInteger(data.precise_amount);
+    if (parsed !== null) {
+      if (
+        usesPreciseIntegerArithmetic(data) ||
+        parsed > BigInt(Number.MAX_SAFE_INTEGER)
+      ) {
+        return {arithmetic: `bigint`, value: parsed};
+      }
+      return {arithmetic: `number`, value: Number(parsed)};
     }
-
-    const parsed = parsePreciseInteger(data.precise_amount as string | number);
-    if (parsed === null) {
-      return null;
-    }
-    return {arithmetic: `bigint`, value: parsed};
   }
 
-  if (hasAmount) {
-    return {arithmetic: `number`, value: data.amount as number};
-  }
-
-  const parsed = parsePreciseInteger(data.precise_amount as string | number);
-  if (parsed === null) {
+  if (!hasAmount) {
     return null;
   }
 
-  if (parsed <= BigInt(Number.MAX_SAFE_INTEGER)) {
-    return {arithmetic: `number`, value: Number(parsed)};
+  if (usesPreciseIntegerArithmetic(data)) {
+    return {
+      arithmetic: `bigint`,
+      value: BigInt(Math.trunc(data.amount as number)),
+    };
   }
 
-  return {arithmetic: `bigint`, value: parsed};
+  return {arithmetic: `number`, value: data.amount as number};
 }
 
 function validateSplitLegRouting(

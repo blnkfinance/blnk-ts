@@ -10,6 +10,8 @@ Core binds `precise_amount` into a Go `*big.Int` and accepts only a bare JSON nu
 
 A `precise_amount` string nested inside `meta_data` is not rewritten.
 
+When a create payload sets both `amount` and `precise_amount`, split validation checks distributions against `precise_amount`. Core posts that total and does not use `amount`.
+
 ### Reading amounts
 
 `precise_amount`, balance fields (`balance`, `inflight_balance`, `credit_balance`, `inflight_credit_balance`, `debit_balance`, `inflight_debit_balance`, `queued_debit_balance`, `queued_credit_balance`), `precise_value`, and `total_with_lineage` are typed `PreciseInteger` (`number | string`). On a lineage `providers` entry, `amount`, `available`, and `spent` use that type too. Those three names are left alone everywhere else.
