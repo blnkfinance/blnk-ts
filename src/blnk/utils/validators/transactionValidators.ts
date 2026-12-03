@@ -13,6 +13,10 @@ import {
   TransactionDateInput,
   UpdateTransactionStatus,
 } from "../../../types/transactions";
+import {
+  isUnsafeIntegerNumber,
+  unsafePreciseIntegerMessage,
+} from "../preciseIntegers";
 import {IsValidString} from "../stringUtils";
 import {isValidTransactionDateInput} from "../transactionSerialization";
 import {isValidMetaData} from "./ledgerBalance";
@@ -47,10 +51,11 @@ type TransactionTotal =
 /**
  * Parses a non-negative integer for precise amount/distribution fields.
  * Uses BigInt so string values larger than Number.MAX_SAFE_INTEGER stay exact.
+ * A number past that limit has already lost digits, so it is rejected.
  */
 function parsePreciseInteger(value: string | number): bigint | null {
   if (typeof value === `number`) {
-    if (!Number.isFinite(value) || value < 0 || !Number.isInteger(value)) {
+    if (!Number.isSafeInteger(value) || value < 0) {
       return null;
     }
     return BigInt(value);
@@ -66,6 +71,24 @@ function parsePreciseInteger(value: string | number): bigint | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Rejects a precise integer, with a message that tells callers to pass a
+ * numeric string when a JS number has already been rounded.
+ */
+function preciseIntegerError(
+  value: string | number,
+  field: string,
+  invalidMessage: string,
+): string | null {
+  if (isUnsafeIntegerNumber(value)) {
+    return unsafePreciseIntegerMessage(field);
+  }
+  if (parsePreciseInteger(value) === null) {
+    return invalidMessage;
+  }
+  return null;
 }
 
 function hasPreciseDistribution(leg: MultipleSourcesT): boolean {
@@ -191,6 +214,18 @@ export function ValidateCreateTransactions<T extends Record<string, unknown>>(
       data.precise_amount !== null &&
       typeof data.amount !== `number`
     ) {
+      if (
+        typeof data.precise_amount === `number` ||
+        typeof data.precise_amount === `string`
+      ) {
+        return (
+          preciseIntegerError(
+            data.precise_amount,
+            `precise_amount`,
+            `precise_amount must be a non-negative integer string or number.`,
+          ) ?? `precise_amount must be a non-negative integer string or number.`
+        );
+      }
       return `precise_amount must be a non-negative integer string or number.`;
     }
     return `Either 'amount' or 'precise_amount' must be provided.`;
@@ -207,8 +242,13 @@ export function ValidateCreateTransactions<T extends Record<string, unknown>>(
     if (!isValidPreciseAmount) {
       return `precise_amount must be a string or number.`;
     }
-    if (parsePreciseInteger(data.precise_amount) === null) {
-      return `precise_amount must be a non-negative integer string or number.`;
+    const preciseAmountError = preciseIntegerError(
+      data.precise_amount,
+      `precise_amount`,
+      `precise_amount must be a non-negative integer string or number.`,
+    );
+    if (preciseAmountError) {
+      return preciseAmountError;
     }
   }
 
@@ -456,11 +496,15 @@ function validateDistributionLegsBigInt(
 
   for (const leg of legs) {
     if (hasPreciseDistribution(leg)) {
-      const preciseValue = parsePreciseInteger(leg.precise_distribution!);
-      if (preciseValue === null) {
-        return `Invalid precise_distribution for leg: ${leg.identifier}.`;
+      const preciseDistributionError = preciseIntegerError(
+        leg.precise_distribution as string | number,
+        `precise_distribution for leg: ${leg.identifier}`,
+        `Invalid precise_distribution for leg: ${leg.identifier}.`,
+      );
+      if (preciseDistributionError) {
+        return preciseDistributionError;
       }
-      sum += preciseValue;
+      sum += parsePreciseInteger(leg.precise_distribution!) as bigint;
       continue;
     }
 
@@ -517,10 +561,15 @@ function validateDistributionLegsWithDecimals(
 
   for (const leg of legs) {
     if (hasPreciseDistribution(leg)) {
-      const preciseValue = parsePreciseInteger(leg.precise_distribution!);
-      if (preciseValue === null) {
-        return `Invalid precise_distribution for leg: ${leg.identifier}.`;
+      const preciseDistributionError = preciseIntegerError(
+        leg.precise_distribution as string | number,
+        `precise_distribution for leg: ${leg.identifier}`,
+        `Invalid precise_distribution for leg: ${leg.identifier}.`,
+      );
+      if (preciseDistributionError) {
+        return preciseDistributionError;
       }
+      const preciseValue = parsePreciseInteger(leg.precise_distribution!)!;
       if (preciseValue > BigInt(Number.MAX_SAFE_INTEGER)) {
         return `Invalid precise_distribution for leg: ${leg.identifier}.`;
       }
@@ -583,8 +632,13 @@ export function ValidateUpdateTransactions<T extends Record<string, unknown>>(
     if (!isValidPreciseAmount) {
       return `precise_amount must be a string or number.`;
     }
-    if (parsePreciseInteger(data.precise_amount) === null) {
-      return `precise_amount must be a non-negative integer string or number.`;
+    const preciseAmountError = preciseIntegerError(
+      data.precise_amount,
+      `precise_amount`,
+      `precise_amount must be a non-negative integer string or number.`,
+    );
+    if (preciseAmountError) {
+      return preciseAmountError;
     }
   }
 
@@ -747,8 +801,13 @@ export function ValidateBulkCommitInflight(
       if (!isValidPreciseAmount) {
         return `precise_amount must be a string or number at index ${i}.`;
       }
-      if (parsePreciseInteger(item.precise_amount) === null) {
-        return `precise_amount must be a non-negative integer string or number at index ${i}.`;
+      const preciseAmountError = preciseIntegerError(
+        item.precise_amount,
+        `precise_amount at index ${i}`,
+        `precise_amount must be a non-negative integer string or number at index ${i}.`,
+      );
+      if (preciseAmountError) {
+        return preciseAmountError;
       }
     }
   }

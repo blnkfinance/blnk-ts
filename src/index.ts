@@ -57,6 +57,7 @@ export {
 };
 export {BlnkErrorCode} from "./types/errors";
 export type {BlnkApiErrorDetail} from "./types/errors";
+export type {PreciseInteger} from "./types/preciseInteger";
 export type {
   BulkTransactionPreview,
   DryRun,

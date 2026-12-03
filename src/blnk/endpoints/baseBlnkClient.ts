@@ -19,6 +19,7 @@ import {
 } from "../utils/formDataBody";
 import {HandleError} from "../utils/logger";
 import {readResponseJsonBody} from "../utils/httpClient";
+import {serializeRequestBody} from "../utils/preciseIntegers";
 import {redactSensitiveLogMeta, safeLogMeta} from "../utils/safeLogMeta";
 import {
   isRetryableFetchError,
@@ -143,7 +144,7 @@ export class Blnk {
       } else if (isWebFormData(data)) {
         body = data;
       } else {
-        body = JSON.stringify(data);
+        body = serializeRequestBody(data);
       }
     }
 

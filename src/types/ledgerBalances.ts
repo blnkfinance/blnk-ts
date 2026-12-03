@@ -1,5 +1,6 @@
 import {IdentityDataResponse} from "./identity";
 import {CreateLedgerResp} from "./ledger";
+import {PreciseInteger} from "./preciseInteger";
 
 /** Fund allocation strategy when `track_fund_lineage` is enabled. */
 export type AllocationStrategy = `FIFO` | `LIFO` | `PROPORTIONAL`;
@@ -21,13 +22,19 @@ export interface CreateLedgerBalance<T extends Record<string, unknown>> {
 }
 
 export interface CreateLedgerBalanceResp<T extends Record<string, unknown>> {
-  balance: number;
+  /** Minor units. See {@link PreciseInteger}. */
+  balance: PreciseInteger;
   version: number;
-  inflight_balance: number;
-  credit_balance: number;
-  inflight_credit_balance: number;
-  debit_balance: number;
-  inflight_debit_balance: number;
+  /** Minor units. See {@link PreciseInteger}. */
+  inflight_balance: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  credit_balance: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  inflight_credit_balance: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  debit_balance: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  inflight_debit_balance: PreciseInteger;
   /**
    * @deprecated Removed from Core balance responses in 0.15.0. Core no longer
    * sends it, so it is always `undefined`. Use `precision` on transactions.
@@ -39,8 +46,10 @@ export interface CreateLedgerBalanceResp<T extends Record<string, unknown>> {
   indicator: string;
   currency: string;
   created_at: string;
-  queued_credit_balance?: number;
-  queued_debit_balance?: number;
+  /** Minor units. See {@link PreciseInteger}. */
+  queued_credit_balance?: PreciseInteger;
+  /** Minor units. See {@link PreciseInteger}. */
+  queued_debit_balance?: PreciseInteger;
   track_fund_lineage?: boolean;
   allocation_strategy?: AllocationStrategy;
   meta_data?: T;
@@ -60,11 +69,11 @@ export interface CreateLedgerBalanceResp<T extends Record<string, unknown>> {
 export interface LineageProviderBreakdown {
   provider: string;
   /** Total received from this provider, in minor units. */
-  amount: string | number;
+  amount: PreciseInteger;
   /** Still available from this provider, in minor units. */
-  available: string | number;
+  available: PreciseInteger;
   /** Already spent from this provider, in minor units. */
-  spent: string | number;
+  spent: PreciseInteger;
   shadow_balance_id: string;
 }
 
@@ -77,7 +86,7 @@ export interface BalanceLineageResponse {
   balance_id: string;
   aggregate_balance_id: string;
   /** Total lineage-tracked funds available, in minor units. */
-  total_with_lineage: string | number;
+  total_with_lineage: PreciseInteger;
   providers: LineageProviderBreakdown[];
 }
 
@@ -104,11 +113,14 @@ export interface CreateBalanceSnapshotResponse {
 
 /** Balance amounts in `GetBalanceAtResponse.balance`. */
 export interface HistoricalBalanceDetails {
-  balance: string | number;
+  /** Minor units. See {@link PreciseInteger}. */
+  balance: PreciseInteger;
   balance_id: string;
-  credit_balance: string | number;
+  /** Minor units. See {@link PreciseInteger}. */
+  credit_balance: PreciseInteger;
   currency: string;
-  debit_balance: string | number;
+  /** Minor units. See {@link PreciseInteger}. */
+  debit_balance: PreciseInteger;
 }
 
 /** Related records `GET /balances/{balance_id}` can embed in the response. */

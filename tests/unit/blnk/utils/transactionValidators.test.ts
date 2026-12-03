@@ -315,6 +315,41 @@ tap.test(`Issue #42 — split-transaction validator`, t => {
     tt.end();
   });
 
+  t.test(`rejects a number precise_amount above MAX_SAFE_INTEGER`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      precise_amount: Number(`1000000000000000001`),
+      source: `bln_a`,
+      destination: `bln_b`,
+    };
+
+    tt.equal(
+      ValidateCreateTransactions(data),
+      `precise_amount is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER and has already lost precision. Pass it as a numeric string.`,
+    );
+    tt.end();
+  });
+
+  t.test(`rejects an unsafe precise_distribution number`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 10,
+      source: `bln_a`,
+      destinations: [
+        {
+          identifier: `bln_b`,
+          precise_distribution: Number(`1000000000000000001`),
+        },
+      ],
+    };
+
+    tt.equal(
+      ValidateCreateTransactions(data),
+      `precise_distribution for leg: bln_b is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER and has already lost precision. Pass it as a numeric string.`,
+    );
+    tt.end();
+  });
+
   t.test(`rejects invalid precise_amount string values`, tt => {
     const data: CreateTransactions<Record<string, never>> = {
       ...baseFields,
@@ -900,6 +935,19 @@ tap.test(`Issue #45 — updateStatus precise_amount on partial commit`, t => {
     tt.end();
   });
 
+  t.test(`rejects a number precise_amount above MAX_SAFE_INTEGER`, tt => {
+    const data: UpdateTransactionStatus<Record<string, never>> = {
+      status: `commit`,
+      precise_amount: Number(`1000000000000000001`),
+    };
+
+    tt.equal(
+      ValidateUpdateTransactions(data),
+      `precise_amount is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER and has already lost precision. Pass it as a numeric string.`,
+    );
+    tt.end();
+  });
+
   t.test(`allows full commit without amount or precise_amount`, tt => {
     const data: UpdateTransactionStatus<Record<string, never>> = {
       status: `commit`,
@@ -1089,6 +1137,23 @@ tap.test(`Issue #15 — bulkCommitInflight validation`, t => {
     tt.equal(
       ValidateBulkCommitInflight(data),
       `precise_amount must be a non-negative integer string or number at index 0.`,
+    );
+    tt.end();
+  });
+
+  t.test(`rejects a number precise_amount above MAX_SAFE_INTEGER`, tt => {
+    const data: BulkCommitInflightRequest = {
+      transactions: [
+        {
+          transaction_id: `txn_11111111-1111-4111-8111-111111111111`,
+          precise_amount: Number(`1000000000000000001`),
+        },
+      ],
+    };
+
+    tt.equal(
+      ValidateBulkCommitInflight(data),
+      `precise_amount at index 0 is outside Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER and has already lost precision. Pass it as a numeric string.`,
     );
     tt.end();
   });

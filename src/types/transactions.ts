@@ -1,3 +1,5 @@
+import {PreciseInteger} from "./preciseInteger";
+
 /**
  * Transaction datetime input. Prefer a `Date` object so the SDK serializes it.
  *
@@ -29,10 +31,12 @@ export interface CreateTransactions<T extends Record<string, unknown>> {
   amount?: number;
   /**
    * Amount in minor units after `precision` is applied. Provide `amount` or
-   * `precise_amount` (at least one). Prefer strings for values larger than
-   * `Number.MAX_SAFE_INTEGER`.
+   * `precise_amount` (at least one). Pass a numeric string for values outside
+   * `Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER`. The SDK sends that
+   * string as a bare JSON number. A JS `number` outside the safe range is
+   * rejected because it has already lost digits.
    */
-  precise_amount?: number | string;
+  precise_amount?: PreciseInteger;
   precision: number;
   reference: string;
   description: string;
@@ -99,7 +103,8 @@ export type CreateTransactionResponse<T extends Record<string, unknown>> = {
   transaction_id: string;
   amount: number;
   precision: number;
-  precise_amount: number | string;
+  /** Minor units. See {@link PreciseInteger}. */
+  precise_amount: PreciseInteger;
   reference: string;
   description: string;
   /** Removed from Core 0.15.0 responses; optional for request bodies and legacy payloads. */
@@ -177,11 +182,12 @@ export type UpdateTransactionStatus<T extends Record<string, unknown>> = {
   /** Human-readable partial commit amount. Omit for full commit. */
   amount?: number;
   /**
-   * Partial commit amount in minor units. Omit for full commit. Prefer strings
-   * for values larger than `Number.MAX_SAFE_INTEGER`. When both `amount` and
-   * `precise_amount` are set, Core uses `precise_amount`.
+   * Partial commit amount in minor units. Omit for full commit. Pass a numeric
+   * string for values outside the safe integer range; the SDK sends it as a
+   * bare JSON number. When both `amount` and `precise_amount` are set, Core
+   * uses `precise_amount`.
    */
-  precise_amount?: number | string;
+  precise_amount?: PreciseInteger;
   meta_data?: T;
   /** Process synchronously without queuing. Default: `false` (Core 0.15.0 queues commit/void). */
   skip_queue?: boolean;
@@ -268,9 +274,10 @@ export interface BulkCommitInflightItem {
   amount?: number;
   /**
    * Optional partial commit amount in minor units. When set, takes precedence
-   * over `amount`. Prefer strings for values larger than `Number.MAX_SAFE_INTEGER`.
+   * over `amount`. Pass a numeric string outside the safe integer range; the
+   * SDK sends it as a bare JSON number.
    */
-  precise_amount?: number | string;
+  precise_amount?: PreciseInteger;
 }
 
 /** Request body for `POST /transactions/inflight/bulk/commit`. */
@@ -354,7 +361,8 @@ export type TransactionLineageShadowTransaction<
 > = {
   transaction_id: string;
   reference?: string;
-  precise_amount?: number | string;
+  /** Minor units. See {@link PreciseInteger}. */
+  precise_amount?: PreciseInteger;
   amount?: number;
   precision?: number;
   currency?: string;
