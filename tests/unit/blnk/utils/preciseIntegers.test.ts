@@ -93,6 +93,37 @@ tap.test(`serializeRequestBody`, t => {
     tt.end();
   });
 
+  t.test(
+    `writes a bare precise_amount when crypto.randomUUID is unavailable`,
+    tt => {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, `crypto`);
+      Object.defineProperty(globalThis, `crypto`, {
+        configurable: true,
+        value: undefined,
+      });
+      try {
+        tt.equal(globalThis.crypto, undefined);
+        tt.equal(
+          serializeRequestBody({
+            precise_amount: `1000000000000000001`,
+            meta_data: {
+              precise_amount: `1000000000000000001`,
+              note: `"precise_amount":9007199254740992`,
+            },
+          }),
+          `{"precise_amount":1000000000000000001,"meta_data":{"precise_amount":"1000000000000000001","note":"\\"precise_amount\\":9007199254740992"}}`,
+        );
+      } finally {
+        if (descriptor) {
+          Object.defineProperty(globalThis, `crypto`, descriptor);
+        } else {
+          delete (globalThis as {crypto?: Crypto}).crypto;
+        }
+      }
+      tt.end();
+    },
+  );
+
   t.test(`rejects a bigint in meta_data the way JSON.stringify does`, tt => {
     const data = {
       meta_data: {raw: BigInt(`1000000000000000001`)},
@@ -226,6 +257,79 @@ tap.test(`parseJsonPreservingPreciseIntegers`, t => {
     tt.end();
   });
 
+  t.test(
+    `ignores quotes, backslashes, and fake field names inside strings`,
+    tt => {
+      const decoy = `"precise_amount":${PAST_MAX_SAFE}`;
+      const nestedNote = `quote " and \\ backslash`;
+      const payload = {
+        note: `say ${decoy} and \\\\`,
+        path: `C:\\tmp\\a\\"b`,
+        meta_data: {
+          label: decoy,
+          nested: [nestedNote, {precise_amount: decoy}],
+        },
+        available: `spent":${UNSAFE}`,
+      };
+      const raw = `${JSON.stringify(payload).slice(0, -1)},"balance":${PAST_MAX_SAFE},"providers":[{"amount":${UNSAFE},"available":${PAST_MAX_SAFE},"spent":1}]}`;
+      const parsed = parseJsonPreservingPreciseIntegers(raw) as {
+        note: string;
+        path: string;
+        meta_data: {
+          label: string;
+          nested: [string, {precise_amount: string}];
+        };
+        available: string;
+        balance: string;
+        providers: Array<{amount: string; available: string; spent: number}>;
+      };
+
+      tt.equal(parsed.note, payload.note);
+      tt.equal(parsed.path, payload.path);
+      tt.equal(parsed.meta_data.label, payload.meta_data.label);
+      tt.equal(parsed.meta_data.nested[0], nestedNote);
+      tt.equal(parsed.meta_data.nested[1].precise_amount, decoy);
+      tt.equal(parsed.available, payload.available);
+      tt.equal(parsed.balance, PAST_MAX_SAFE);
+      tt.equal(typeof parsed.balance, `string`);
+      tt.equal(parsed.providers[0].amount, UNSAFE);
+      tt.equal(parsed.providers[0].available, PAST_MAX_SAFE);
+      tt.equal(parsed.providers[0].spent, 1);
+      tt.end();
+    },
+  );
+
+  t.test(`surfaces JSON parse errors for malformed responses`, tt => {
+    const unchanged = [`{`, `{"balance":`, `not-json`, `{"note":"unterminated`];
+    for (const sample of unchanged) {
+      let native: unknown;
+      try {
+        JSON.parse(sample);
+      } catch (error) {
+        native = error;
+      }
+      let thrown: unknown;
+      try {
+        parseJsonPreservingPreciseIntegers(sample);
+      } catch (error) {
+        thrown = error;
+      }
+
+      tt.type(native, SyntaxError);
+      tt.type(thrown, SyntaxError);
+      tt.equal((thrown as Error).message, (native as Error).message);
+    }
+
+    let rewritten: unknown;
+    try {
+      parseJsonPreservingPreciseIntegers(`{"precise_amount":${PAST_MAX_SAFE}`);
+    } catch (error) {
+      rewritten = error;
+    }
+    tt.type(rewritten, SyntaxError);
+    tt.end();
+  });
+
   t.test(`leaves available and spent outside lineage providers`, tt => {
     const raw = `{
       "available": ${UNSAFE},
@@ -340,3 +444,16 @@ tap.test(
     t.end();
   },
 );
+
+tap.test(`readResponseJsonBody surfaces malformed JSON`, async t => {
+  const truncated = {
+    text: async () => `{`,
+  } as Response;
+  const unsafeTruncated = {
+    text: async () => `{"balance":${PAST_MAX_SAFE}`,
+  } as Response;
+
+  await t.rejects(readResponseJsonBody(truncated), SyntaxError);
+  await t.rejects(readResponseJsonBody(unsafeTruncated), SyntaxError);
+  t.end();
+});
