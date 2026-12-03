@@ -109,6 +109,68 @@ tap.test(`Issue #144 — precise integers through SDK methods`, t => {
     },
   );
 
+  t.test(
+    `Transactions.create rejects amount and precise_amount together`,
+    async tt => {
+      let called = false;
+      const blnk = clientWith(async () => {
+        called = true;
+        return jsonResponse(201, transactionResponse);
+      });
+
+      const response = await blnk.Transactions.create({
+        amount: 100,
+        precise_amount: UNSAFE,
+        precision: 100,
+        reference: `ref_both`,
+        description: `both`,
+        currency: `USD`,
+        source: `bln_source`,
+        destination: `bln_destination`,
+      });
+
+      tt.equal(called, false);
+      tt.equal(response.status, 400);
+      tt.equal(
+        response.message,
+        `Either 'amount' or 'precise_amount' should be provided, not both.`,
+      );
+      tt.equal(response.data, null);
+      tt.end();
+    },
+  );
+
+  t.test(`Transactions.create rejects both amounts on a split`, async tt => {
+    let called = false;
+    const blnk = clientWith(async () => {
+      called = true;
+      return jsonResponse(201, transactionResponse);
+    });
+
+    const response = await blnk.Transactions.create({
+      amount: 100,
+      precise_amount: UNSAFE,
+      precision: 100,
+      reference: `ref_both_split`,
+      description: `both split`,
+      currency: `USD`,
+      source: `bln_source`,
+      destinations: [
+        {identifier: `bln_a`, precise_distribution: `1000000000000000000`},
+        {identifier: `bln_b`, precise_distribution: `1`},
+      ],
+    });
+
+    tt.equal(called, false);
+    tt.equal(response.status, 400);
+    tt.equal(
+      response.message,
+      `Either 'amount' or 'precise_amount' should be provided, not both.`,
+    );
+    tt.equal(response.data, null);
+    tt.end();
+  });
+
   t.test(`Transactions.create rejects an unsafe JS number`, async tt => {
     let called = false;
     const blnk = clientWith(async () => {

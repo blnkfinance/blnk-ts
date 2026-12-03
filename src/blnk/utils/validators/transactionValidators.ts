@@ -119,10 +119,32 @@ function usesPreciseIntegerArithmetic(
   return false;
 }
 
+const EXCLUSIVE_AMOUNT_FIELDS = `Either 'amount' or 'precise_amount' should be provided, not both.`;
+
+/**
+ * Core rejects a recorded transaction that sends both amount fields
+ * (`400 TXN_VALIDATION_ERROR`). Zero is Core's empty `amount`, so a numeric
+ * `amount` of any value counts as supplied.
+ */
+function exclusiveAmountFieldsError(
+  amount: unknown,
+  preciseAmount: unknown,
+  message = EXCLUSIVE_AMOUNT_FIELDS,
+): string | null {
+  if (
+    typeof amount === `number` &&
+    preciseAmount !== undefined &&
+    preciseAmount !== null
+  ) {
+    return message;
+  }
+  return null;
+}
+
 /**
  * Resolves the transaction total for split-leg distribution checks.
- * When both `amount` and `precise_amount` are provided, `precise_amount`
- * takes precedence, matching Core.
+ * `ValidateCreateTransactions` rejects a payload that sets both `amount`
+ * and `precise_amount` before this runs.
  */
 function resolveTransactionTotal(
   data: CreateTransactionsInput<Record<string, unknown>>,
@@ -208,6 +230,14 @@ function validateSplitLegRouting(
 export function ValidateCreateTransactions<T extends Record<string, unknown>>(
   data: CreateTransactionsInput<T>,
 ): string | null {
+  const bothAmountFields = exclusiveAmountFieldsError(
+    data.amount,
+    data.precise_amount,
+  );
+  if (bothAmountFields) {
+    return bothAmountFields;
+  }
+
   const transactionTotal = resolveTransactionTotal(data);
   if (transactionTotal === null) {
     if (
@@ -622,6 +652,14 @@ export function ValidateUpdateTransactions<T extends Record<string, unknown>>(
     return `Status must be a string.`;
   }
 
+  const bothAmountFields = exclusiveAmountFieldsError(
+    data.amount,
+    data.precise_amount,
+  );
+  if (bothAmountFields) {
+    return bothAmountFields;
+  }
+
   if (data.amount !== undefined && typeof data.amount !== `number`) {
     return `Amount must be a number.`;
   }
@@ -789,6 +827,15 @@ export function ValidateBulkCommitInflight(
       item.transaction_id.trim() === ``
     ) {
       return `transaction_id is required at index ${i}.`;
+    }
+
+    const bothAmountFields = exclusiveAmountFieldsError(
+      item.amount,
+      item.precise_amount,
+      `Either 'amount' or 'precise_amount' should be provided, not both, at index ${i}.`,
+    );
+    if (bothAmountFields) {
+      return bothAmountFields;
     }
 
     if (item.amount !== undefined && typeof item.amount !== `number`) {

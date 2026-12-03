@@ -2,19 +2,22 @@
 
 ## Unreleased
 
-Large ledger integers above `Number.MAX_SAFE_INTEGER` (`9007199254740991`) stay exact on the way in and the way out. This addresses issue #144. It replaces the request approach in #143 and the response approach in #145: values are not returned as `bigint`, and customer `meta_data` is not rewritten.
+### Breaking: ledger integer contract
 
-### Sending amounts
+This is a breaking SDK contract change. The package version is unchanged until the release is cut. It addresses issue #144. It replaces the request approach in #143 and the response approach in #145: values are not returned as `bigint`, and customer `meta_data` is not rewritten.
 
-Core binds `precise_amount` into a Go `*big.Int` and accepts only a bare JSON number. Pass a numeric string (`"1000000000000000001"`). The SDK writes that string as a bare number. A JavaScript `number` outside `Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER` is rejected, because those digits were already rounded. `precise_distribution` is still sent as a string.
+#### Sending amounts
 
-A `precise_amount` string nested inside `meta_data` is not rewritten.
+Core binds `precise_amount` into a Go `*big.Int` and accepts only a bare JSON number. Pass a numeric string (`"1000000000000000001"`). The SDK writes that string as a bare number. `precise_distribution` is still sent as a string. A `precise_amount` string nested inside `meta_data` is not rewritten.
 
-When a create payload sets both `amount` and `precise_amount`, split validation checks distributions against `precise_amount`. Core posts that total and does not use `amount`.
+Two request shapes are now rejected locally, before the request is sent:
 
-### Reading amounts
+- A JavaScript `number` outside `Number.MIN_SAFE_INTEGER..Number.MAX_SAFE_INTEGER`. Those digits were already rounded. Pass a numeric string.
+- Both `amount` and `precise_amount` on the same create, inflight commit, or bulk inflight commit item. [Transaction precision](https://docs.blnkfinance.com/transactions/precision) says the two fields cannot be passed together. Core returns `400 TXN_VALIDATION_ERROR` with `either amount or precise_amount should be provided, not both.`
 
-`precise_amount`, balance fields (`balance`, `inflight_balance`, `credit_balance`, `inflight_credit_balance`, `debit_balance`, `inflight_debit_balance`, `queued_debit_balance`, `queued_credit_balance`), `precise_value`, and `total_with_lineage` are typed `PreciseInteger` (`number | string`). On a lineage `providers` entry, `amount`, `available`, and `spent` use that type too. Those three names are left alone everywhere else.
+#### Reading amounts
+
+Ledger integer fields widen from `number` to `PreciseInteger` (`number | string`). That covers `precise_amount`, balance fields (`balance`, `inflight_balance`, `credit_balance`, `inflight_credit_balance`, `debit_balance`, `inflight_debit_balance`, `queued_debit_balance`, `queued_credit_balance`), `precise_value`, and `total_with_lineage`. On a lineage `providers` entry, `amount`, `available`, and `spent` use that type too. Those three names are left alone everywhere else.
 
 - Integers inside the safe range stay `number`.
 - Integers outside that range are exact decimal strings.
@@ -23,9 +26,11 @@ When a create payload sets both `amount` and `precise_amount`, split validation 
 
 Search balance and transaction documents use the same `number | string` type for those fields. Dry-run projections are already decimal strings.
 
-### Migration
+#### Migration
 
-Code that treats `precise_amount` or a balance as `number` only should accept `string` as well. `value + 1` concatenates when `value` is a string. `BigInt(value)` works for both forms. Callers who were passing a JavaScript `number` larger than `Number.MAX_SAFE_INTEGER` must switch to a numeric string; that call now fails before the request is sent.
+- Send `amount` or `precise_amount`, not both. A payload that used to rely on one field winning now fails validation.
+- Callers passing a JavaScript `number` larger than `Number.MAX_SAFE_INTEGER` must switch to a numeric string.
+- Code that treats `precise_amount` or a balance as `number` only should accept `string` as well. `value + 1` concatenates when `value` is a string. `BigInt(value)` works for both forms.
 
 ## v1.7.1
 

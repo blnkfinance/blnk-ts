@@ -400,41 +400,43 @@ tap.test(`Issue #42 — split-transaction validator`, t => {
     tt.end();
   });
 
-  t.test(
-    `uses precise_amount for destination splits when amount differs`,
-    tt => {
-      const valid: CreateTransactions<Record<string, never>> = {
-        ...baseFields,
-        amount: 10000,
-        precise_amount: 999999,
-        source: `bln_sarah`,
-        destinations: [
-          {identifier: `bln_merchant`, precise_distribution: `999998`},
-          {identifier: `bln_fee`, precise_distribution: `1`},
-        ],
-      };
-      const matchesAmountOnly: CreateTransactions<Record<string, never>> = {
-        ...baseFields,
-        amount: 10000,
-        precise_amount: 999999,
-        source: `bln_sarah`,
-        destinations: [
-          {identifier: `bln_merchant`, precise_distribution: `9733`},
-          {identifier: `bln_fee`, precise_distribution: `267`},
-        ],
-      };
+  t.test(`rejects amount and precise_amount together`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 100,
+      precise_amount: 10000,
+      source: `bln_sarah`,
+      destination: `bln_alice`,
+    };
 
-      tt.equal(ValidateCreateTransactions(valid), null);
-      tt.equal(
-        ValidateCreateTransactions(matchesAmountOnly),
-        `Total distribution sum (10000) does not equal the specified amount (999999).`,
-      );
-      tt.end();
-    },
-  );
+    tt.equal(
+      ValidateCreateTransactions(data),
+      `Either 'amount' or 'precise_amount' should be provided, not both.`,
+    );
+    tt.end();
+  });
 
-  t.test(`uses precise_amount for source splits when amount differs`, tt => {
-    const valid: CreateTransactions<Record<string, never>> = {
+  t.test(`rejects both amount fields on a destination split`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
+      ...baseFields,
+      amount: 100,
+      precise_amount: `9007199254740993`,
+      source: `bln_sarah`,
+      destinations: [
+        {identifier: `bln_alice`, precise_distribution: `9007199254740992`},
+        {identifier: `bln_bob`, precise_distribution: `1`},
+      ],
+    };
+
+    tt.equal(
+      ValidateCreateTransactions(data),
+      `Either 'amount' or 'precise_amount' should be provided, not both.`,
+    );
+    tt.end();
+  });
+
+  t.test(`rejects both amount fields on a source split`, tt => {
+    const data: CreateTransactions<Record<string, never>> = {
       ...baseFields,
       amount: 10000,
       precise_amount: 999999,
@@ -444,80 +446,10 @@ tap.test(`Issue #42 — split-transaction validator`, t => {
       ],
       destination: `bln_sarah`,
     };
-    const matchesAmountOnly: CreateTransactions<Record<string, never>> = {
-      ...baseFields,
-      amount: 10000,
-      precise_amount: 999999,
-      sources: [
-        {identifier: `bln_alice`, precise_distribution: `9733`},
-        {identifier: `bln_bob`, precise_distribution: `267`},
-      ],
-      destination: `bln_sarah`,
-    };
 
-    tt.equal(ValidateCreateTransactions(valid), null);
     tt.equal(
-      ValidateCreateTransactions(matchesAmountOnly),
-      `Total distribution sum (10000) does not equal the specified amount (999999).`,
-    );
-    tt.end();
-  });
-
-  t.test(
-    `uses precise_amount above MAX_SAFE_INTEGER for destination splits`,
-    tt => {
-      const preciseAmount = `9007199254740993`;
-      const valid: CreateTransactions<Record<string, never>> = {
-        ...baseFields,
-        amount: 100,
-        precise_amount: preciseAmount,
-        source: `bln_sarah`,
-        destinations: [
-          {identifier: `bln_alice`, precise_distribution: `9007199254740992`},
-          {identifier: `bln_bob`, precise_distribution: `1`},
-        ],
-      };
-      const matchesAmountOnly: CreateTransactions<Record<string, never>> = {
-        ...valid,
-        destinations: [
-          {identifier: `bln_alice`, precise_distribution: `50`},
-          {identifier: `bln_bob`, precise_distribution: `50`},
-        ],
-      };
-
-      tt.equal(ValidateCreateTransactions(valid), null);
-      tt.equal(
-        ValidateCreateTransactions(matchesAmountOnly),
-        `Total distribution sum (100) does not equal the specified amount (${preciseAmount}).`,
-      );
-      tt.end();
-    },
-  );
-
-  t.test(`uses precise_amount above MAX_SAFE_INTEGER for source splits`, tt => {
-    const preciseAmount = `9007199254740993`;
-    const valid: CreateTransactions<Record<string, never>> = {
-      ...baseFields,
-      amount: 100,
-      precise_amount: preciseAmount,
-      sources: [
-        {identifier: `bln_alice`, precise_distribution: `9007199254740992`},
-        {identifier: `bln_bob`, precise_distribution: `1`},
-      ],
-      destination: `bln_sarah`,
-    };
-    const matchesAmountOnly: CreateTransactions<Record<string, never>> = {
-      ...valid,
-      sources: [
-        {identifier: `bln_alice`, precise_distribution: `50`},
-        {identifier: `bln_bob`, precise_distribution: `50`},
-      ],
-    };
-
-    tt.equal(ValidateCreateTransactions(valid), null);
-    tt.equal(
-      ValidateCreateTransactions(matchesAmountOnly),
-      `Total distribution sum (100) does not equal the specified amount (${preciseAmount}).`,
+      ValidateCreateTransactions(data),
+      `Either 'amount' or 'precise_amount' should be provided, not both.`,
     );
     tt.end();
   });
@@ -1043,14 +975,17 @@ tap.test(`Issue #45 — updateStatus precise_amount on partial commit`, t => {
     tt.end();
   });
 
-  t.test(`allows amount and precise_amount together`, tt => {
+  t.test(`rejects amount and precise_amount together`, tt => {
     const data: UpdateTransactionStatus<Record<string, never>> = {
       status: `commit`,
       amount: 500,
       precise_amount: 50000,
     };
 
-    tt.equal(ValidateUpdateTransactions(data), null);
+    tt.equal(
+      ValidateUpdateTransactions(data),
+      `Either 'amount' or 'precise_amount' should be provided, not both.`,
+    );
     tt.end();
   });
 
@@ -1179,13 +1114,28 @@ tap.test(`Issue #15 — bulkCommitInflight validation`, t => {
         {transaction_id: `txn_11111111-1111-4111-8111-111111111111`},
         {
           transaction_id: `txn_22222222-2222-4222-8222-222222222222`,
-          amount: 40,
           precise_amount: `125034`,
         },
       ],
     };
 
     tt.equal(ValidateBulkCommitInflight(data), null);
+    tt.end();
+  });
+
+  t.test(`rejects amount and precise_amount on the same item`, tt => {
+    tt.equal(
+      ValidateBulkCommitInflight({
+        transactions: [
+          {
+            transaction_id: `txn_11111111-1111-4111-8111-111111111111`,
+            amount: 40,
+            precise_amount: `125034`,
+          },
+        ],
+      }),
+      `Either 'amount' or 'precise_amount' should be provided, not both, at index 0.`,
+    );
     tt.end();
   });
 
